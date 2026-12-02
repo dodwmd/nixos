@@ -29,11 +29,29 @@
               started=$(date +%s)
               rm -f "$sock"
               # local unix socket for waypipe -> exodus's TCP bridge
-              socat UNIX-LISTEN:"$sock",fork TCP:"$target":"$port" &
+              # keepalives so a sleeping/vanished exodus is noticed instead of hanging forever
+              socat UNIX-LISTEN:"$sock",fork TCP:"$target":"$port",keepalive,keepidle=10,keepintvl=5,keepcnt=3 &
               hop=$!
               sleep 1
-    waypipe --socket "$sock" --oneshot server -- foot --app-id=herdr-node -e herdr || true
+              waypipe --socket "$sock" --oneshot server -- foot --app-id=herdr-node -e herdr &
+              wp=$!
+              # Watchdog: when exodus sleeps/locks out, the connection goes half-open and
+              # waypipe never exits. Kill it after ~15s unreachable so we fall through
+              # and re-arm; the loop then reconnects once exodus is back.
+              fails=0
+              while kill -0 "$wp" 2>/dev/null; do
+                if session_up; then fails=0; else fails=$((fails + 1)); fi
+                if [ "$fails" -ge 3 ]; then
+                  kill "$wp" 2>/dev/null
+                  pkill -u "$(id -u)" -f 'app-id=herdr-node' 2>/dev/null || true
+                  break
+                fi
+                sleep 5
+              done
+              wait "$wp" 2>/dev/null || true
               kill "$hop" 2>/dev/null
+              # unreachable at teardown: make sure we re-arm instead of treating it as a user close
+              [ "$fails" -ge 3 ] && started=0
               # Died within seconds = connection/compositor error, not you closing the
               # window: retry instead of waiting for the next login.
               [ $(( $(date +%s) - started )) -lt 15 ] && shown=0
@@ -223,6 +241,56 @@ in {
     dig
     openssl
     shellcheck
+
+    # Editors
+    vim
+    helix
+    nano
+
+    # Navigation / viewing
+    bat
+    eza
+    fzf
+    zoxide
+    tree
+    less
+    ncdu
+    tokei
+
+    # Git helpers
+    delta
+    lazygit
+    pre-commit
+
+    # Nix development (this repo is a flake)
+    alejandra
+    nixd
+    nix-tree
+    nvd
+
+    # Shell / scripting
+    shfmt
+    just
+    hyperfine
+    gnupg
+    gnutar
+    gzip
+    xz
+    zip
+    file
+    which
+
+    # Debugging / networking / system
+    btop
+    lsof
+    strace
+    tcpdump
+    mtr
+    nmap
+    iproute2
+    netcat-openbsd
+    pciutils
+    usbutils
 
     # IaC / container security scanning
     trivy
