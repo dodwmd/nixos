@@ -1,7 +1,8 @@
 .PHONY: help switch test build boot check update clean gc list-generations diff hosts remote remote-rebuild rekey update-host-key
 
-# Default host (can be overridden: make switch HOST=k3s-master-01)
-HOST ?= exodus
+# Default host: this machine's hostname (override: make build HOST=k3s-master-01).
+# Falls back to exodus when the hostname isn't a flake host (e.g. "nixos" live ISO).
+HOST ?= $(or $(and $(wildcard hosts/$(shell hostname)),$(shell hostname)),exodus)
 
 # SSH target for remote operations (defaults to HOST if not set)
 TARGET ?= $(HOST)
@@ -41,7 +42,7 @@ help:
 	@echo "  k3s-worker-02, k3s-worker-03, nexus"
 	@echo ""
 	@echo "Examples:"
-	@echo "  make switch                    # Build and switch exodus (default)"
+	@echo "  make switch                    # Build and switch this machine (HOST defaults to hostname)"
 	@echo "  make switch HOST=k3s-master-01 # Build and switch k3s-master-01"
 	@echo "  make build HOST=nexus          # Build nexus configuration"
 	@echo "  make remote HOST=nexus         # Install nixos on nexus via nixos-anywhere"
