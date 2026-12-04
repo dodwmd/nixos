@@ -18,6 +18,12 @@
     cpuGovernor = "ondemand"; # Workers can scale
     showBootMessages = true; # Show boot messages
     extraPackages = with pkgs; [nvme-cli]; # This worker has NVMe storage
+    # Home Assistant's add-vip init container adds 192.168.1.206/32 to this
+    # interface at runtime; NixOS only manages the addresses it configures.
+    staticIPv4 = {
+      interface = "enp86s0";
+      address = "192.168.1.30";
+    };
   };
 
   # K3s worker configuration

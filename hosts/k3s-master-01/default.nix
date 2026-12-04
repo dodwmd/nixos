@@ -17,6 +17,10 @@
     allowReboot = false;
     cpuGovernor = "ondemand"; # Thermal management priority for fanless N95
     showBootMessages = true; # Show boot messages for masters
+    staticIPv4 = {
+      interface = "enp2s0";
+      address = "192.168.1.20";
+    };
   };
 
   # K3s master configuration

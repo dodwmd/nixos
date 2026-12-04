@@ -41,27 +41,83 @@
       default = [];
       description = "Additional packages specific to this node";
     };
+
+    staticIPv4 = lib.mkOption {
+      default = null;
+      description = ''
+        Static IPv4 configuration for this node. When null the node uses DHCP
+        (dhcpcd). Prefer setting this on every cluster node: the gateway is
+        also the DHCP server, and when it is down for longer than the lease
+        (1800s) dhcpcd deletes the LAN route and default route. Nodes then lose
+        every same-subnet peer (TrueNAS iSCSI/NFS, the API server, other
+        nodes), kubelets hang on dead mounts and ext4 volumes go read-only.
+        A static address keeps the LAN fully functional with the gateway down.
+      '';
+      type = lib.types.nullOr (lib.types.submodule {
+        options = {
+          interface = lib.mkOption {
+            type = lib.types.str;
+            description = "Interface carrying the node's LAN address";
+          };
+          address = lib.mkOption {
+            type = lib.types.str;
+            description = "Node IPv4 address (must match the existing DHCP lease/reservation)";
+          };
+          prefixLength = lib.mkOption {
+            type = lib.types.int;
+            default = 24;
+          };
+          gateway = lib.mkOption {
+            type = lib.types.str;
+            default = "192.168.1.1";
+          };
+        };
+      });
+    };
   };
 
-  config = lib.mkIf config.homelab.k3s-host.enable {
-    # Hostname
-    networking.hostName = config.homelab.k3s-host.hostname;
-
-    # Network configuration - DHCP with homelab DNS
+  config = lib.mkIf config.homelab.k3s-host.enable (let
+    static = config.homelab.k3s-host.staticIPv4;
+  in {
+    # Hostname and network configuration - static IPv4 when staticIPv4 is set,
+    # otherwise DHCP
     networking = {
-      useDHCP = true;
-      dhcpcd.enable = true;
+      hostName = config.homelab.k3s-host.hostname;
+      useDHCP = static == null;
+      dhcpcd.enable = static == null;
       nameservers = ["192.168.1.1" "192.168.1.4"];
+    } // lib.optionalAttrs (static != null) {
+      interfaces.${static.interface} = {
+        useDHCP = false;
+        ipv4.addresses = [
+          {
+            address = static.address;
+            prefixLength = static.prefixLength;
+          }
+        ];
+      };
+      defaultGateway = {
+        address = static.gateway;
+        interface = static.interface;
+      };
     };
 
     # Boot configuration (already handled by boot-server.nix, but can override for verbose)
-    boot = lib.mkIf config.homelab.k3s-host.showBootMessages {
-      kernelParams = [
-        "systemd.show_status=true"
-        "rd.systemd.show_status=true"
-        "rd.udev.log_level=info"
-      ];
-    };
+    boot = lib.mkMerge [
+      (lib.mkIf config.homelab.k3s-host.showBootMessages {
+        kernelParams = [
+          "systemd.show_status=true"
+          "rd.systemd.show_status=true"
+          "rd.udev.log_level=info"
+        ];
+      })
+      # dhcpcd used to handle router advertisements (SLAAC). With it disabled
+      # the kernel must do it, and k3s turns on IPv6 forwarding, which makes
+      # the kernel ignore RAs unless accept_ra=2.
+      (lib.mkIf (static != null) {
+        kernel.sysctl."net.ipv6.conf.${static.interface}.accept_ra" = 2;
+      })
+    ];
 
     # User configuration - use centralized user management
     homelab.users.serverUser = {
@@ -129,5 +185,5 @@
 
     # Intel CPU microcode updates (common for NUCs)
     hardware.cpu.intel.updateMicrocode = lib.mkDefault true;
-  };
+  });
 }

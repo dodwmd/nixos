@@ -17,6 +17,10 @@
     allowReboot = true; # Workers can reboot
     cpuGovernor = "ondemand"; # Workers can scale
     showBootMessages = true; # Show boot messages
+    staticIPv4 = {
+      interface = "enp114s0";
+      address = "192.168.1.31";
+    };
   };
 
   # K3s worker configuration
@@ -33,7 +37,10 @@
   };
 
   homelab.k3s-cluster = {
-    # nodeIP will be auto-detected from DHCP
+    # Pinned to IPv4: auto-detection registered a SLAAC IPv6 address as a node
+    # IP (it later vanished from the interface), and the address came from DHCP.
+    nodeIP = "192.168.1.31";
+    flannelIface = "enp114s0"; # flannel auto-detects independently of nodeIP
   };
 
   # RTP media for the fusionpbx pod (hostNetwork, pinned here via nodeSelector
@@ -87,19 +94,6 @@
   networking.firewall.extraStopCommands = ''
     iptables -t nat -D POSTROUTING -d 192.168.1.0/24 -p udp --dport 5060 -j SNAT --to-source 192.168.1.202 2>/dev/null || true
   '';
-
-  # Note: Static IP configuration available if needed
-  # networking.interfaces.enp114s0 = {
-  #   useDHCP = false;
-  #   ipv4.addresses = [{
-  #     address = "192.168.1.31";
-  #     prefixLength = 24;
-  #   }];
-  # };
-  # networking.defaultGateway = {
-  #   address = "192.168.1.1";
-  #   interface = "enp114s0";
-  # };
 
   # System state version
   system.stateVersion = "25.11";
