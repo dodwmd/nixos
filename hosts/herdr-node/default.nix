@@ -117,6 +117,14 @@ in {
       ExecStart = "${herdr}/bin/herdr server";
       Restart = "always";
       RestartSec = 2;
+      # All terminals/agents live in this cgroup. By default (OOMPolicy=stop) one OOM-killed
+      # child (chromium, qemu...) stops the whole unit and every session dies with it.
+      OOMPolicy = "continue";
+      # Don't make the server the preferred OOM victim (children inherit +200 otherwise).
+      OOMScoreAdjust = -500;
+      # Ceiling so a runaway agent throttles/gets reclaimed before starving the machine.
+      MemoryHigh = "70G";
+      MemoryMax = "80G";
     };
   };
 
