@@ -89,6 +89,8 @@ in {
     settings = {
       PermitRootLogin = "prohibit-password";
       PasswordAuthentication = false;
+      # `ssh -X/-Y` from exodus; sshd runs xauth to set up the forwarded display cookie.
+      X11Forwarding = true;
     };
   };
 
@@ -102,14 +104,34 @@ in {
   # a login, so sessions survive exodus logging out/rebooting.
   users.users.dodwmd.linger = true;
 
-  # GPU for waypipe's dmabuf path (Mesa/RADV for the AMD iGPU). Without this there
-  # is no Vulkan driver and waypipe aborts with "Failed to create Vulkan instance".
+  # Mesa for the AMD iGPU (Radeon 610M): waypipe's dmabuf path (without a Vulkan
+  # driver it aborts with "Failed to create Vulkan instance"), Chromium WebGL,
+  # Blender EEVEE, the Android emulator and VA-API video. Cycles can't use it.
   hardware.graphics.enable = true;
   # open /dev/dri/renderD128 from the lingering user session (no seat to grant it)
   users.users.dodwmd.extraGroups = ["render" "video"];
 
+  # Many agents build, test and render at once, and /tmp is a tmpfs, so compressed
+  # swap earns more than the 25% default in system/core. With swap in RAM, prefer
+  # swapping idle anonymous pages over dropping file cache, and skip readahead.
+  zramSwap.memoryPercent = lib.mkForce 50;
+  boot.kernel.sysctl = {
+    "vm.swappiness" = 180;
+    "vm.page-cluster" = 0;
+  };
+
+  # The default (32 jobs, each free to use 32 cores) oversubscribes a machine that
+  # is already loaded. Builds also yield the CPU to agents and interactive work.
+  nix.settings = {
+    max-jobs = 4;
+    cores = 8;
+  };
+  nix.daemonCPUSchedPolicy = "batch";
+
   systemd.user.services.herdr-server = {
     description = "herdr persistent session server";
+    # A restart kills every terminal and agent; restart by hand when convenient.
+    restartIfChanged = false;
     wantedBy = ["default.target"];
     # herdr spawns shells and agents; the user-unit default PATH has no git, node, claude...
     path = ["/run/current-system/sw"];
@@ -122,9 +144,9 @@ in {
       OOMPolicy = "continue";
       # Don't make the server the preferred OOM victim (children inherit +200 otherwise).
       OOMScoreAdjust = -500;
-      # Ceiling so a runaway agent throttles/gets reclaimed before starving the machine.
-      MemoryHigh = "70G";
-      MemoryMax = "80G";
+      # Hard ceiling only. MemoryHigh stalled every session in reclaim as soon as
+      # normal load crossed it; above MemoryMax one child is OOM-killed instead.
+      MemoryMax = "84G";
     };
   };
 
@@ -197,6 +219,7 @@ in {
     herdr
     foot
     waypipe
+    xauth # required by sshd for X11 forwarding
     inputs.claude-code-nix.packages.${stdenv.hostPlatform.system}.default
 
     # Languages / runtimes
@@ -299,6 +322,11 @@ in {
     netcat-openbsd
     pciutils
     usbutils
+
+    # GPU
+    nvtop
+    libva-utils
+    vulkan-tools
 
     # IaC / container security scanning
     trivy
